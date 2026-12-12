@@ -1,0 +1,8 @@
+.gradle/
+build/
+.idea/
+!.idea/gradle.xml
+*.iml
+.intellijPlatform/
+.DS_Store
+docs/

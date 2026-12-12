@@ -1,0 +1,27 @@
+<idea-plugin>
+    <id>com.github.endertunc.azurepgauth</id>
+    <name>Azure Entra PostgreSQL Passwordless Auth</name>
+    <vendor url="https://github.com/endertunc">endertunc</vendor>
+
+    <description><![CDATA[
+    Passwordless Microsoft Entra sign-in for Azure Database for PostgreSQL data sources.
+    The plugin adds the <b>Azure Entra (az CLI)</b> authentication method.
+    When you connect, the plugin runs the Azure CLI to get an access token.
+    The plugin uses this token as the connection password, so you do not have to copy tokens by hand.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.database</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationConfigurable
+            parentId="tools"
+            instance="com.github.endertunc.azurepgauth.settings.AzureEntraConfigurable"
+            id="com.github.endertunc.azurepgauth.settings.AzureEntraConfigurable"
+            displayName="Azure Entra PostgreSQL Passwordless Auth"/>
+    </extensions>
+
+    <extensions defaultExtensionNs="com.intellij.database">
+        <connectionInterceptor implementation="com.github.endertunc.azurepgauth.auth.AzureEntraAuthProvider"/>
+    </extensions>
+</idea-plugin>
