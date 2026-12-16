@@ -1,42 +1,72 @@
 # Azure Entra PostgreSQL Passwordless Auth
 
+[![JetBrains Marketplace](https://img.shields.io/jetbrains/plugin/v/37317?label=JetBrains%20Marketplace)](https://plugins.jetbrains.com/plugin/37317-azure-entra-postgresql-passwordless-auth)
+
 Adds an **Azure Entra (az CLI)** authentication method to PostgreSQL data sources in IntelliJ IDEA
 Ultimate. On connect, the plugin runs the Azure CLI to fetch a fresh Microsoft Entra access token
 and injects it as the connection password — so passwordless Azure Database for PostgreSQL just works
 without copy-pasting tokens every hour.
 
-## Requirements
+> [!IMPORTANT]
+> **This plugin does not work without the Azure CLI (`az`).** It does not sign you in to Azure. It only runs
+> `az` and uses the token that `az` returns.
+>
+> Before you use it:
+> 1. Install the [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli).
+> 2. Run `az login` in a terminal.
+> 3. Check that `az account get-access-token --resource-type oss-rdbms` prints a token.
 
-- **IntelliJ IDEA Ultimate 2026.2.3+ (build 262.10968+)** — the bundled Database tools are required, so
-  **IntelliJ IDEA Community is not supported**.
-- **macOS or Linux.** Windows is not supported.
-- **Azure CLI** installed and logged in (`az login`).
-- An **Azure Database for PostgreSQL** server with Microsoft Entra authentication enabled, and your
-  Entra identity provisioned as a database role on that server.
+## FAQ
+
+**Is this AI slop?**\
+The code was written by AI, but I gave the instructions. I read almost all of the code, and I made the AI go back and clean up its own slop a few times before I was happy with it.
+
+**Is this plugin safe? Why should I trust you?**\
+You shouldn't, but the whole plugin is tiny, so you can read all of it yourself in a couple of minutes, or paste it into your AI and ask it to check. And if you can't verify it and you still don't trust me, then you probably shouldn't install software from strangers like me anyway. :)
+
+**Why does this plugin exist? Does IntelliJ not do this?**\
+No. There are several requests on the JetBrains issue tracker
+([DBE-27529](https://youtrack.jetbrains.com/issue/DBE-27529),
+[DBE-23992](https://youtrack.jetbrains.com/issue/DBE-23992),
+[DBE-24039](https://youtrack.jetbrains.com/issue/DBE-24039)),
+but as of writing this, none of them has been implemented.
+
+## What problem does this plugin solve?
+
+Azure Database for PostgreSQL with Entra authentication has no password. The password is an access token
+that expires after up to an hour (see
+[Use Microsoft Entra ID authentication with Azure Database for PostgreSQL](https://learn.microsoft.com/en-us/azure/postgresql/security/security-entra-configure)
+for more details). Without this plugin, each time it expires you need to:
+
+1. Run this in a terminal:
+   ```
+   az account get-access-token --resource-type oss-rdbms --query accessToken --output tsv
+   ```
+2. Copy the output.
+3. Open the data source settings in the IDE.
+4. Paste the output into the **Password** field.
+5. Click **Test Connection**, then **OK**.
+
+Then you do it again an hour later. And again for every other data source.
+
+This plugin simply runs the command from step 1 and provides the output as the password for the connection.
 
 ## Install
 
-1. Download the plugin `.zip` from the [Releases](../../releases) page.
-2. In the IDE, open **Settings | Plugins**, click the **⚙** (gear) icon, and choose
-   **Install Plugin from Disk…**.
-3. Select the downloaded zip and restart the IDE when prompted.
-
-You can also just drag and drop the zip file onto the IDE window to install it.
+You can install the plugin from the
+[JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37317-azure-entra-postgresql-passwordless-auth).
 
 ## Usage
 
-Set up a data source:
+Create a PostgreSQL data source as usual and choose **Azure Entra (az CLI)** under **Authentication**.
+You don't have to enter a password. The plugin fetches it from `az` and provides it during the connection.
 
-1. Open the **Database** tool window and click **+** → **Data Source → PostgreSQL**.
-2. Fill in **Host**, **Database**, and **Port** as usual.
-3. Under **Authentication**, choose **Azure Entra (az CLI)**.
-4. In the **User** field, type the Postgres role name to connect as. The plugin only supplies the
-   password, so this name does not have to match the identity that is logged in to `az`.
-5. Optional: in the **Extra az arguments** field, type arguments for the `az` command. For example,
-   type `--tenant <id>` when the database is in a different tenant than your default `az` account.
-6. Make sure SSL/TLS is required — Azure Database for PostgreSQL requires an encrypted connection.
-7. Click **Test Connection**. The plugin will invoke the Azure CLI, fetch a token, and use it as the
-   password for the test.
+Optional: type arguments for the `az` command in **Extra az arguments**, for example `--tenant <id>`
+when the database is in a different tenant than your default `az` account.
+
+<p><img src="images/authentication-method.png" alt="Choosing Azure Entra (az CLI) under Authentication" width="70%"></p>
+
+<p><img src="images/data-source.png" alt="Data source with Azure Entra (az CLI) authentication" width="70%"></p>
 
 ## Settings
 
@@ -44,36 +74,23 @@ Configure the plugin under **Settings | Tools | Azure Entra PostgreSQL Passwordl
 
 | Setting | Description |
 |---|---|
-| **Azure CLI path** | Full path to the `az` executable. Leave blank to find `az` on your `PATH`. The hint under the field shows which `az` the plugin finds, or tells you that it finds none. |
-| **Test token fetch** button | Runs `az` once. It shows the command and the token, with a **Copy token** button. You do not need a data source for this test. |
+| **Azure CLI path** | Full path to the `az` executable. The plugin uses the `az` on your `PATH` by default. |
+| **Test token fetch** button | You can use this button to debug the generated token. |
 
 ## How it works
 
-For each new connection, the plugin runs:
+For each new connection, the plugin runs (see [Sign in to Azure](https://learn.microsoft.com/en-us/azure/postgresql/security/security-entra-configure#sign-in-to-azure)):
 
 ```
 az account get-access-token --resource-type oss-rdbms --query accessToken --output tsv
 ```
 
-The plugin adds the **Extra az arguments** of the data source to this command. It sends the output
-as the PostgreSQL connection password. The plugin does not keep the token, and it never writes the
-token to disk. The Azure CLI keeps its own token cache, so the command is fast after the first call.
+The plugin reads the output of the command and sends it as the PostgreSQL connection password. Azure
+checks the token only when a connection opens, so open sessions continue to work after the token
+expires.
 
-`--resource-type oss-rdbms` selects the correct token address for the Azure cloud that you are logged
-in to. Azure checks the token only when a connection opens. Open sessions continue to work after the
-token expires.
-
-## Troubleshooting
-
-When `az` fails, the connection error shows the `az` command and the full error output of `az`.
-
-- **"Please run 'az login'"** — Run `az login` in a terminal, then try again.
-- **`az` is not found** — Set the full path to the executable in Settings.
-- **"did not finish within 10 seconds"** — Run the command from **How it works** in a terminal to
-  see why it is slow.
-- **PostgreSQL error `28P01` (password authentication failed)** — Your Entra identity likely isn't
-  provisioned as a role in that database, or the username you entered doesn't match the provisioned
-  role name.
+> [!TIP]
+> The plugin does not keep the token, and it never writes the token to disk.
 
 ## Building from source
 
@@ -93,4 +110,4 @@ to a new GitHub release.
 
 ## License
 
-[MIT](LICENSE)
+[GPL-3.0](LICENSE)
